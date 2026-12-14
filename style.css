@@ -1,3 +1,6 @@
+/* FIX: display rules such as .dot and .btn were overriding the hidden attribute, so red dots
+   and the View/Remove buttons were always visible. */
+[hidden]{display:none!important}
 *{box-sizing:border-box} body{font:15px/1.4 system-ui,sans-serif;margin:0;background:#f5f7f6;color:#17211c}
   .wrap{max-width:1000px;margin:0 auto;padding:16px;display:grid;grid-template-columns:1fr 280px;gap:16px}
   @media(max-width:760px){.wrap{grid-template-columns:1fr}}
@@ -10,6 +13,8 @@
   input[type=text],input[type=tel],input[type=email],input[type=number],input[type=date],select,textarea,input:not([type]){width:100%;min-height:44px;padding:8px 10px;border:1px solid #cdd6d1;border-radius:12px;font:inherit}
   [aria-invalid=true]{border-color:#d92d20!important} .req{color:#d92d20} small{color:#5d6b64}
   .err{color:#b42318;font-size:13px;min-height:0;margin-top:4px}
+  /* FIX: keep space for one error line, so a new error does not move Continue during a click. */
+  .field .err{min-height:19px}
   .btn,button{font:inherit} .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #cdd6d1;background:#fff;border-radius:12px;cursor:pointer}
   .doc{border:1px solid #dfe5e2;border-radius:12px;padding:12px;margin-bottom:12px} .doc h3{margin:0 0 8px}
   .file-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

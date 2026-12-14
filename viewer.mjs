@@ -1,7 +1,8 @@
 export const MIN = 50, MAX = 400, STEP = 25;
 
+// FIX: keep zoom between 50% and 400% (before: 0% to 800%).
 export function clampZoom(z) {
-  return Math.min(MAX * 2, Math.max(0, z));
+  return Math.min(MAX, Math.max(MIN, z));
 }
 
 export function openViewer(items, opener) {

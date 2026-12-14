@@ -1,4 +1,4 @@
-import { PROVINCES, PLANS, validate, documentStatus, documentNotes, parseMapsLink, amountFor, monthsToDays, wordCount } from "./rules.mjs";
+import { PROVINCES, PLANS, validate, documentStatus, documentNotes, parseMapsLink, amountFor, wordCount, fileError, buildPayload } from "./rules.mjs";
 import { openViewer } from "./viewer.mjs";
 
 const TABS = [["pharmacy", "Pharmacy"], ["owner", "Owner"], ["documents", "Documents"], ["subscription", "Subscription"]];
@@ -10,7 +10,9 @@ const data = {
 };
 const touched = new Set();
 const attemptedTabs = new Set();
+const fileErrors = { dda: "", pan: "" }; // FIX: file messages are kept here and shown inline
 let attemptedAll = false;
+let missingHtml = "";
 let current = "pharmacy";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -79,8 +81,11 @@ function refresh() {
     const inp = document.getElementById(id(errKey(e)));
     if (inp) inp.setAttribute("aria-invalid", "true");
   });
+  // FIX: show file errors under the document, not in an alert. They do not block registering.
+  Object.entries(fileErrors).forEach(([k, msg]) => { if (msg) $(`[data-err="documents.${k}.file"]`).textContent = "⚠ " + msg; });
+  const fileErrorCount = Object.values(fileErrors).filter(Boolean).length;
   TABS.forEach(([k, n]) => {
-    const n_ = errors.filter((e) => e.tab === k && visible(e)).length;
+    const n_ = errors.filter((e) => e.tab === k && visible(e)).length + (k === "documents" ? fileErrorCount : 0);
     const b = $(`[data-tab="${k}"]`, $("#tabs"));
     $(".dot", b).hidden = n_ === 0;
     b.setAttribute("aria-label", n_ ? `${n}, ${n_} error${n_ > 1 ? "s" : ""}` : n);
@@ -100,12 +105,15 @@ function refresh() {
 
   const status = documentStatus(data.documents);
   $("#status").textContent = "Will register as " + status;
-  const panel = $("#missing");
-  if (errors.length === 0) panel.innerHTML = `<h3>Ready to register</h3>`;
+  let html;
+  if (errors.length === 0) html = `<h3>Ready to register</h3>`;
   else {
     const byTab = TABS.map(([k, n]) => [n, errors.filter((e) => e.tab === k)]).filter(([, l]) => l.length);
-    panel.innerHTML = `<h3>Still missing (${errors.length})</h3>` + byTab.map(([n, l]) => `<div class="grp"><b>${n}</b>${l.map((e) => `<button type="button" class="jump" data-jump="${errKey(e)}" data-jtab="${e.tab}">${n}: ${e.label}</button>`).join("")}</div>`).join("");
+    html = `<h3>Still missing (${errors.length})</h3>` + byTab.map(([n, l]) => `<div class="grp"><b>${n}</b>${l.map((e) => `<button type="button" class="jump" data-jump="${errKey(e)}" data-jtab="${e.tab}">${n}: ${e.label}</button>`).join("")}</div>`).join("");
   }
+  // FIX: redraw the panel only when it changed. Leaving a field calls refresh(), which replaced the
+  // button in the middle of a click, so the first click on a "Still missing" item was lost.
+  if (html !== missingHtml) { $("#missing").innerHTML = html; missingHtml = html; }
   const notes = documentNotes(data.documents);
   $("#notes").innerHTML = notes.map((t) => `<li>${t}</li>`).join("");
   ["dda", "pan"].forEach((k) => {
@@ -124,21 +132,8 @@ function goTab(k, focusPath) {
 function register() {
   attemptedAll = true; refresh();
   const errors = validate(data);
-  if (errors.length) { goTab(errors[0].tab, errKey(errors[0])); return; }
-  const s = data.subscription;
-  const payload = {
-    pharmacy: data.pharmacy, owner: { ...data.owner, mobile: data.owner.phone },
-    coordinates: parseMapsLink(data.pharmacy.mapsLink),
-    status: documentStatus(data.documents),
-    subscription: {
-      plan: s.plan, startAs: s.startAs,
-      trialDays: s.startAs === "Trial" ? Number(s.trialDays) : null,
-      billingDays: s.startAs === "Paid" ? monthsToDays(Number(s.months)) : null,
-      amount: s.override ? Number(s.manualAmount) : s.startAs === "Paid" ? amountFor(s.plan, Number(s.months)) : 0,
-      overrideReason: s.override ? s.reason : null,
-    },
-  };
-  $("#result").textContent = JSON.stringify(payload, null, 2);
+  if (errors.length) { $("#result").textContent = ""; goTab(errors[0].tab, errKey(errors[0])); return; }
+  $("#result").textContent = JSON.stringify(buildPayload(data), null, 2);
 }
 
 document.addEventListener("input", (e) => {
@@ -154,8 +149,9 @@ document.addEventListener("change", (e) => {
   if (!k) return;
   const f = e.target.files[0];
   if (!f) return;
-  if (f.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|pdf)$/i.test(f.name)) { alert("Use a JPG, PNG or PDF up to 5 MB."); e.target.value = ""; return; }
-  data.documents[k].file = f;
+  fileErrors[k] = fileError(f);
+  if (fileErrors[k]) e.target.value = "";
+  else data.documents[k].file = f;
   refresh();
 });
 document.addEventListener("click", (e) => {
@@ -164,12 +160,13 @@ document.addEventListener("click", (e) => {
   if (b.dataset.tab && b.closest("#tabs")) goTab(b.dataset.tab);
   if (b.dataset.start) { data.subscription.startAs = b.dataset.start; refresh(); }
   if (b.dataset.jump) goTab(b.dataset.jtab, b.dataset.jump);
-  if (b.dataset.remove) { data.documents[b.dataset.remove].file = null; $(`[data-file="${b.dataset.remove}"]`).value = ""; refresh(); }
+  if (b.dataset.remove) { data.documents[b.dataset.remove].file = null; fileErrors[b.dataset.remove] = ""; $(`[data-file="${b.dataset.remove}"]`).value = ""; refresh(); }
   if (b.dataset.view) {
     const f = data.documents[b.dataset.view].file;
     openViewer([{ label: f.name, url: URL.createObjectURL(f), type: f.type }], b);
   }
-  if (b.id === "next") { const i = TABS.findIndex(([k]) => k === current); goTab(TABS[Math.min(i + 1, 3)][0]); }
+  // FIX: mark the tab as attempted so its untouched required fields show their errors.
+  if (b.id === "next") { attemptedTabs.add(current); const i = TABS.findIndex(([k]) => k === current); goTab(TABS[Math.min(i + 1, 3)][0]); }
   if (b.id === "back") { const i = TABS.findIndex(([k]) => k === current); goTab(TABS[Math.max(i - 1, 0)][0]); }
   if (b.id === "register") register();
 });
