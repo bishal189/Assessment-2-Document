@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register pharmacy</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<nav><a href="index.html">Register pharmacy</a><a href="billing.html">Billing and payment</a></nav>
+<div class="wrap">
+  <main class="card">
+    <h1>Register pharmacy</h1>
+    <div id="tabs" role="tablist"></div>
+    <div class="pane" id="pane-pharmacy"></div>
+    <div class="pane" id="pane-owner"></div>
+    <div class="pane" id="pane-documents"></div>
+    <div class="pane" id="pane-subscription"></div>
+    <div class="foot"><button type="button" id="back">Back</button><span><button type="button" id="next">Continue</button> <button type="button" id="register">Register and send invite (PIN)</button></span></div>
+    <pre id="result"></pre>
+  </main>
+  <aside class="card">
+    <p class="chip" id="status"></p>
+    <div id="missing"></div>
+    <ul id="notes"></ul>
+  </aside>
+</div>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

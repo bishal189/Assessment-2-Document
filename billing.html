@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing and payment</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<nav><a href="index.html">Register pharmacy</a><a href="billing.html">Billing and payment</a></nav>
+<div class="wrap">
+  <main class="card stack">
+    <h1>Billing</h1>
+    <section><h2>Stock</h2><div id="stock"></div><p class="err" id="addErr" role="alert"></p></section>
+    <section><h2>Bill</h2><div id="cart"></div></section>
+    <section id="dosage" hidden><h2>Dosage schedule</h2><p>Fill this for every medicine before the invoice can print.</p><div id="schedules"></div></section>
+    <pre id="invoice"></pre>
+  </main>
+  <aside class="card stack" id="side"></aside>
+</div>
+<script type="module" src="./billing-app.mjs"></script>
+</body>
+</html>
