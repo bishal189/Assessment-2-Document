@@ -1,8 +1,7 @@
-import { METHODS, FREQUENCIES, money, addLine, subtotal, discountAmount, netTotal, changeDue, balanceDue, paymentStatus, validateSale, allSchedulesDone, confirmSale } from "./billing.mjs";
+import { METHODS, FREQUENCIES, money, addLine, subtotal, discountAmount, netTotal, changeDue, balanceDue, paymentStatus, validateSale, allSchedulesDone, confirmSale, localDate, isValidDiscount } from "./billing.mjs";
 
-const iso = (d) => d.toISOString().slice(0, 10);
-const plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
-const today = iso(new Date());
+// FIX: use the local date, not UTC (see localDate in billing.mjs).
+const plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDate(d); };
 
 let batches = [
   { id: "b1", name: "Paracetamol 500 mg", manufacturer: "Sample Pharma", batchNo: "P-101", expiry: plus(200), stock: 50, price: 2.5, tier: "OTC" },
@@ -23,6 +22,17 @@ const $ = (s) => document.querySelector(s);
 const rs = (n) => "Rs " + n.toFixed(2);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// FIX: render() rebuilds the inputs, so put the focus and cursor back where they were.
+// The amount, discount and days boxes are now text inputs with a number keypad (inputmode), because
+// the cursor of type="number" cannot be restored: typing 15 came out as 51.
+function renderKeepingCursor(input, selector) {
+  const pos = input.selectionStart;
+  render();
+  const el = $(selector);
+  el.focus();
+  el.setSelectionRange(pos, pos);
+}
+
 function render() {
   const net = netTotal(cart, discount);
   $("#stock").innerHTML = `<table><tr><th>Medicine</th><th>Manufacturer</th><th>Expiry</th><th>Stock</th><th>Price</th><th></th></tr>` +
@@ -36,14 +46,14 @@ function render() {
   const e = (f) => { const x = errs.find((y) => y.field === f); return x ? `<div class="err" role="alert">⚠ ${x.msg}</div>` : ""; };
   const disabled = phase !== "billing" ? "disabled" : "";
   let payFields = "";
-  if (pay.method === "Cash") payFields = `<div class="field"><label for="received">Amount received</label><input id="received" data-p="received" type="number" value="${esc(pay.received)}" ${disabled}>${e("received")}<p>Change: <b>${rs(changeDue(pay, net))}</b></p></div>`;
+  if (pay.method === "Cash") payFields = `<div class="field"><label for="received">Amount received</label><input id="received" data-p="received" type="text" inputmode="decimal" value="${esc(pay.received)}" ${disabled}>${e("received")}<p>Change: <b>${rs(changeDue(pay, net))}</b></p></div>`;
   if (pay.method === "Fonepay QR") payFields = `<div class="field"><label for="reference">Transaction reference</label><input id="reference" data-p="reference" value="${esc(pay.reference)}" ${disabled}>${e("reference")}</div>`;
   if (pay.method === "Credit") payFields = `<div class="field"><label for="customerName">Customer name</label><input id="customerName" data-p="customerName" value="${esc(pay.customerName)}" ${disabled}>${e("customerName")}</div>
     <div class="field"><label for="customerPhone">Customer phone</label><input id="customerPhone" data-p="customerPhone" value="${esc(pay.customerPhone)}" ${disabled}>${e("customerPhone")}</div>
-    <div class="field"><label for="paidNow">Paid now</label><input id="paidNow" data-p="paidNow" type="number" value="${esc(pay.paidNow)}" ${disabled}>${e("paidNow")}<p>Balance due: <b>${rs(balanceDue(pay, net))}</b> (${paymentStatus(pay, net)})</p></div>`;
+    <div class="field"><label for="paidNow">Paid now</label><input id="paidNow" data-p="paidNow" type="text" inputmode="decimal" value="${esc(pay.paidNow)}" ${disabled}>${e("paidNow")}<p>Balance due: <b>${rs(balanceDue(pay, net))}</b> (${paymentStatus(pay, net)})</p></div>`;
   $("#side").innerHTML = `<h2>Summary</h2>
     <div class="tot"><span>Subtotal</span><span>${rs(subtotal(cart))}</span></div>
-    <div class="field"><label for="discount">Discount %</label><input id="discount" type="number" value="${esc(discount)}" ${disabled}></div>
+    <div class="field"><label for="discount">Discount %</label><input id="discount" type="text" inputmode="decimal" value="${esc(discount)}" ${disabled}>${isValidDiscount(discount) ? "" : `<div class="err" role="alert">⚠ Discount must be between 0 and 100</div>`}</div>
     <div class="tot"><span>Discount</span><span>- ${rs(discountAmount(cart, discount))}</span></div>
     <div class="tot big"><span>Total</span><span>${rs(net)}</span></div>
     ${cart.some((l) => l.tier === "Rx Required") ? `<label><input type="checkbox" id="rx" ${rxChecked ? "checked" : ""} ${disabled}> Prescription checked</label>${e("rx")}` : ""}
@@ -54,7 +64,7 @@ function render() {
   $("#dosage").hidden = phase === "billing";
   $("#schedules").innerHTML = cart.map((l) => `<div class="row"><b>${esc(l.name)}</b>
     <select data-sf="${l.batchId}" aria-label="Frequency for ${esc(l.name)}"><option value="">Frequency</option>${FREQUENCIES.map((f) => `<option ${l.schedule && l.schedule.frequency === f ? "selected" : ""}>${f}</option>`).join("")}</select>
-    <input type="number" min="1" data-sd="${l.batchId}" placeholder="Days" value="${l.schedule ? l.schedule.days : ""}" aria-label="Days for ${esc(l.name)}"></div>`).join("");
+    <input type="text" inputmode="numeric" data-sd="${l.batchId}" placeholder="Days" value="${esc((l.schedule && l.schedule.days) || "")}" aria-label="Days for ${esc(l.name)}"></div>`).join("");
   $("#invoice").textContent = invoiceText;
 }
 
@@ -64,7 +74,7 @@ document.addEventListener("click", (ev) => {
   $("#addErr").textContent = "";
   if (b.dataset.add) {
     const batch = batches.find((x) => x.id === b.dataset.add);
-    try { cart = addLine(cart, batch, Number($("#q-" + batch.id).value), today); }
+    try { cart = addLine(cart, batch, Number($("#q-" + batch.id).value), localDate(new Date())); }
     catch (err) { $("#addErr").textContent = "⚠ " + err.message; }
     render();
   }
@@ -86,14 +96,15 @@ document.addEventListener("click", (ev) => {
 });
 document.addEventListener("input", (ev) => {
   const t = ev.target;
-  if (t.id === "discount") { discount = t.value; render(); document.getElementById("discount").focus(); }
-  if (t.dataset.p) { pay[t.dataset.p] = t.value; const id = t.id, pos = t.selectionStart; render(); const el = document.getElementById(id); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
-  if (t.dataset.sd) { const l = cart.find((x) => x.batchId === t.dataset.sd); l.schedule = { ...(l.schedule || {}), days: t.value }; const id = null; render(); document.querySelector(`[data-sd="${t.dataset.sd}"]`).focus(); }
+  if (t.id === "discount") { discount = t.value; renderKeepingCursor(t, "#discount"); }
+  if (t.dataset.p) { pay[t.dataset.p] = t.value; renderKeepingCursor(t, "#" + t.id); }
+  // FIX: changing a schedule clears the printed invoice, so it never shows old details.
+  if (t.dataset.sd) { const l = cart.find((x) => x.batchId === t.dataset.sd); l.schedule = { ...(l.schedule || {}), days: t.value }; invoiceText = ""; renderKeepingCursor(t, `[data-sd="${t.dataset.sd}"]`); }
 });
 document.addEventListener("change", (ev) => {
   const t = ev.target;
   if (t.id === "method") { pay.method = t.value; render(); }
   if (t.id === "rx") { rxChecked = t.checked; render(); }
-  if (t.dataset.sf) { const l = cart.find((x) => x.batchId === t.dataset.sf); l.schedule = { ...(l.schedule || {}), frequency: t.value }; render(); }
+  if (t.dataset.sf) { const l = cart.find((x) => x.batchId === t.dataset.sf); l.schedule = { ...(l.schedule || {}), frequency: t.value }; invoiceText = ""; render(); }
 });
 render();
